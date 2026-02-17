@@ -1,0 +1,22 @@
+name = "my-cloudflare-app"
+compatibility_date = "2024-12-05"
+compatibility_flags = ["nodejs_compat"]
+
+# Pages deployment (si vous utilisez Cloudflare Pages)
+pages_build_output_dir = "./dist"
+
+# ─── Base de données D1 ────────────────────────────────────────────────────────
+# Créer la DB : npx wrangler d1 create my-app-db
+# Remplacer database_id par l'ID retourné par la commande ci-dessus
+[[d1_databases]]
+binding      = "DB"          # Nom du binding — utilisé dans le code via `locals.runtime.env.DB`
+database_name = "my-app-db"
+database_id  = "REMPLACER-PAR-VOTRE-DATABASE-ID"
+migrations_dir = "drizzle"   # Dossier des fichiers SQL générés par drizzle-kit
+
+# ─── Variables d'environnement (non-secrètes) ──────────────────────────────────
+[vars]
+APP_ENV = "production"
+
+# ─── Secrets (à définir via `wrangler secret put SESSION_SECRET`) ──────────────
+# SESSION_SECRET = "..." ← NE PAS mettre ici, utiliser `wrangler secret put`

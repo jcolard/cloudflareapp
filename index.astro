@@ -1,0 +1,179 @@
+---
+/**
+ * Page Admin — Protégée par session.
+ * Si l'utilisateur n'est pas connecté → redirection vers /login.
+ */
+import Base from "@/layouts/Base.astro";
+import { getSession } from "@/lib/auth";
+import { getDb, schema } from "@/db";
+import { desc } from "drizzle-orm";
+
+// ─── Garde de session ──────────────────────────────────────────────────────────
+const user = await getSession(Astro.cookies, Astro.locals.runtime.env.DB);
+
+if (!user) {
+  // Redirection 302 — le middleware SSR exécute ce code AVANT d'envoyer le HTML
+  return Astro.redirect("/login", 302);
+}
+
+// ─── Traitement du formulaire (POST) ──────────────────────────────────────────
+let successMessage = "";
+let errorMessage = "";
+
+if (Astro.request.method === "POST") {
+  const formData = await Astro.request.formData();
+  const title = String(formData.get("title") ?? "").trim();
+  const content = String(formData.get("content") ?? "").trim();
+  const publish = formData.get("publish") === "on";
+
+  if (!title || !content) {
+    errorMessage = "Le titre et le contenu sont obligatoires.";
+  } else {
+    // Génération du slug à partir du titre
+    const slug = title
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 80);
+
+    const db = getDb(Astro.locals.runtime.env.DB);
+
+    try {
+      await db.insert(schema.posts).values({
+        title,
+        content,
+        slug: `${slug}-${Date.now()}`, // Suffixe pour éviter les doublons
+        userId: user.id,
+        publishedAt: publish ? new Date() : null,
+      });
+      successMessage = `Article "${title}" créé avec succès !`;
+    } catch (err) {
+      errorMessage = "Erreur lors de la création de l'article.";
+      console.error(err);
+    }
+  }
+}
+
+// ─── Récupère les articles de l'utilisateur connecté ──────────────────────────
+const db = getDb(Astro.locals.runtime.env.DB);
+const myPosts = await db
+  .select()
+  .from(schema.posts)
+  .where(
+    (await import("drizzle-orm")).eq(schema.posts.userId, user.id)
+  )
+  .orderBy(desc(schema.posts.createdAt))
+  .limit(20);
+---
+
+<Base title="Administration — MonSite">
+  <div class="mb-8 flex items-center justify-between">
+    <div>
+      <h1 class="text-3xl font-bold">Administration</h1>
+      <p class="text-gray-500 mt-1">Connecté en tant que <strong>{user.email}</strong></p>
+    </div>
+    <a
+      href="/logout"
+      class="px-4 py-2 rounded-lg border border-gray-300 text-sm hover:bg-gray-100 transition"
+    >
+      Se déconnecter
+    </a>
+  </div>
+
+  <!-- Formulaire de création d'article -->
+  <section class="bg-white rounded-xl border border-gray-200 p-8 mb-10">
+    <h2 class="text-xl font-semibold mb-6">Nouvel article</h2>
+
+    {successMessage && (
+      <div class="mb-4 p-4 bg-green-50 border border-green-200 text-green-700 rounded-lg text-sm">
+        {successMessage}
+      </div>
+    )}
+    {errorMessage && (
+      <div class="mb-4 p-4 bg-red-50 border border-red-200 text-red-700 rounded-lg text-sm">
+        {errorMessage}
+      </div>
+    )}
+
+    <form method="POST" class="space-y-5">
+      <div>
+        <label for="title" class="block text-sm font-medium text-gray-700 mb-1">
+          Titre
+        </label>
+        <input
+          id="title"
+          name="title"
+          type="text"
+          required
+          placeholder="Mon super article"
+          class="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+        />
+      </div>
+
+      <div>
+        <label for="content" class="block text-sm font-medium text-gray-700 mb-1">
+          Contenu
+        </label>
+        <textarea
+          id="content"
+          name="content"
+          rows="8"
+          required
+          placeholder="Écrivez votre article ici..."
+          class="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-y"
+        ></textarea>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <input
+          id="publish"
+          name="publish"
+          type="checkbox"
+          class="w-4 h-4 text-indigo-600 rounded border-gray-300 focus:ring-indigo-500"
+        />
+        <label for="publish" class="text-sm text-gray-700">
+          Publier immédiatement
+        </label>
+      </div>
+
+      <button
+        type="submit"
+        class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-2.5 px-6 rounded-lg transition text-sm"
+      >
+        Créer l'article
+      </button>
+    </form>
+  </section>
+
+  <!-- Liste des articles existants -->
+  <section>
+    <h2 class="text-xl font-semibold mb-4">Mes articles ({myPosts.length})</h2>
+    {
+      myPosts.length === 0 ? (
+        <p class="text-gray-400 text-center py-10">Aucun article pour l'instant.</p>
+      ) : (
+        <div class="space-y-3">
+          {myPosts.map((post) => (
+            <div class="flex items-center justify-between bg-white rounded-lg border border-gray-200 px-5 py-4">
+              <div>
+                <p class="font-medium">{post.title}</p>
+                <p class="text-xs text-gray-400 mt-0.5">/{post.slug}</p>
+              </div>
+              <span
+                class={`text-xs font-medium px-2.5 py-1 rounded-full ${
+                  post.publishedAt
+                    ? "bg-green-100 text-green-700"
+                    : "bg-yellow-100 text-yellow-700"
+                }`}
+              >
+                {post.publishedAt ? "Publié" : "Brouillon"}
+              </span>
+            </div>
+          ))}
+        </div>
+      )
+    }
+  </section>
+</Base>
